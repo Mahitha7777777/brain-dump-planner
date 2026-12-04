@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduler - Design Draft v5</title>
+<style>
+  :root {
+    --bg: #202124;
+    --card: #2d2e31;
+    --card-2: #3c4043;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --accent: #ffffff;
+    --accent-2: #ffffff;
+    --ok: #81c995;
+    --task: #33b679;
+    --reminder: #7cc8f5;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background: #121212; color: var(--text);
+    display: flex; justify-content: center; gap: 40px;
+    padding: 24px; flex-wrap: wrap;
+  }
+  .phone {
+    width: 390px; height: 844px; background: var(--bg);
+    border-radius: 36px; overflow: hidden; position: relative;
+    display: flex; flex-direction: column;
+  }
+  .sub { color: var(--muted); font-size: 14px; }
+
+  /* App bar */
+  .appbar { display: flex; align-items: center; gap: 14px; padding: 48px 18px 12px; }
+  .appbar .menu { font-size: 22px; color: var(--muted); }
+  .appbar .title { font-size: 22px; font-weight: 700; flex: 1; }
+  .appbar .title small { font-size: 12px; color: var(--accent); margin-left: 2px; }
+  .appbar .icon { width: 34px; height: 34px; border-radius: 10px; background: var(--card); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .appbar .more { font-size: 20px; color: var(--muted); }
+
+  /* Shared grid */
+  .dow-row { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; color: var(--muted); padding: 6px 8px; }
+
+  /* Screen 1: full month with chips */
+  .month { flex: 1; padding: 0 4px; display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; }
+  .cell { border-top: 1px solid var(--card-2); padding: 4px 2px; min-width: 0; }
+  .cell .n { font-size: 11px; color: var(--muted); text-align: center; margin-bottom: 3px; }
+  .cell.out .n { color: #5f6368; }
+  .cell.today .n { width: 20px; height: 20px; line-height: 20px; margin: 0 auto 3px; border-radius: 50%; background: var(--accent-2); color: #000; font-weight: 700; }
+  .chip { font-size: 9.5px; line-height: 14px; padding: 0 4px; margin-bottom: 2px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
+  .chip.t { background: var(--task); color: #04210f; }
+  .chip.r { background: var(--reminder); color: #04202e; }
+  .chip.d { background: #2b4a3a; color: var(--ok); text-decoration: line-through; }
+  .more-chip { font-size: 9.5px; color: var(--muted); padding-left: 4px; }
+
+  /* Screen 2: compact month + agenda */
+  .compact { background: var(--card); border-radius: 0 0 22px 22px; padding-bottom: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .cgrid { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 8px; row-gap: 2px; text-align: center; }
+  .cd { height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; gap: 3px; }
+  .cd.out { color: #5f6368; }
+  .cd .num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; }
+  .cd.sel .num { background: var(--accent-2); color: #000; font-weight: 700; }
+  .cd.today:not(.sel) .num { border: 1.5px solid var(--accent); }
+  .dots { display: flex; gap: 3px; height: 5px; margin-top: -4px; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; display: block; }
+  .dots .t { background: var(--task); } .dots .r { background: var(--reminder); } .dots .d { background: var(--ok); }
+  .cd.sel .dots { margin-top: -4px; }
+
+  .agenda { flex: 1; padding: 16px 18px 90px; overflow: hidden; }
+  .adate { display: flex; gap: 14px; margin-bottom: 14px; }
+  .adate .d { width: 44px; text-align: left; }
+  .adate .d b { display: block; font-size: 24px; font-weight: 500; line-height: 1.1; }
+  .adate .d span { font-size: 13px; }
+  .adate.sel .d b, .adate.sel .d span { color: var(--accent); }
+  .adate .list { flex: 1; min-width: 0; }
+  .item { border-radius: 10px; padding: 11px 12px; margin-bottom: 7px; display: flex; align-items: center; gap: 10px; }
+  .item.t { background: var(--task); color: #04210f; }
+  .item.t .check { border-color: rgba(4,33,15,.7); }
+  .item.r { background: var(--reminder); color: #04202e; }
+  .item .info { flex: 1; min-width: 0; }
+  .item .ttl { font-size: 15px; font-weight: 600; }
+  .item .meta { font-size: 12px; opacity: .85; margin-top: 1px; }
+  .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); display: grid; place-items: center; font-size: 13px; color: transparent; flex: none; }
+  .item.r .check { border-color: rgba(4,32,46,.7); }
+  .item.done { background: var(--card); color: var(--muted); }
+  .item.done .ttl { text-decoration: line-through; font-weight: 500; }
+  .item.done .check { background: var(--ok); border-color: var(--ok); color: #0f1226; font-weight: 700; }
+  .now { display: flex; align-items: center; margin: 4px 0 10px; }
+  .now i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .now u { flex: 1; height: 1.5px; background: var(--accent); }
+
+  .fab {
+    position: absolute; right: 18px; bottom: 90px; height: 56px; padding: 0 22px;
+    border-radius: 28px; border: 0; color: #000; font-size: 16px; font-weight: 700;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(255,255,255,.2); display: flex; align-items: center; gap: 8px;
+  }
+  .fab span { font-size: 24px; line-height: 1; }
+  .nav { display: flex; justify-content: space-around; padding: 12px 0 24px; background: var(--card); color: var(--muted); font-size: 12px; }
+  .nav .active { color: var(--accent); font-weight: 600; }
+
+  /* Screen 3: quick add */
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--card); border-radius: 28px 28px 0 0; padding: 12px 20px 28px; }
+  .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); margin: 0 auto 16px; }
+  .seg { display: flex; background: var(--bg); border-radius: 12px; padding: 4px; margin: 14px 0; }
+  .seg div { flex: 1; text-align: center; padding: 10px; border-radius: 9px; font-size: 14px; color: var(--muted); }
+  .seg .on { background: var(--accent-2); color: #000; font-weight: 600; }
+  .field { background: var(--bg); border: 1px solid var(--card-2); border-radius: 12px; padding: 14px; font-size: 15px; margin-bottom: 10px; }
+  .field.ph { color: var(--muted); }
+  .row { display: flex; gap: 10px; } .row .field { flex: 1; }
+  .chips { display: flex; gap: 8px; margin-bottom: 4px; }
+  .pill { padding: 8px 14px; border-radius: 20px; background: var(--bg); font-size: 13px; color: var(--muted); }
+  .pill.on { background: var(--card-2); color: var(--accent); }
+  .save { width: 100%; margin-top: 10px; border: 0; border-radius: 14px; padding: 16px; font-size: 16px; font-weight: 700; color: #000; background: #fff; }
+  .caption { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; width: 100%; }
+</style>
+</head>
+<body>
+
+<!-- Screen 1: Full month view with chips -->
+<div class="phone">
+  <div class="appbar">
+    <span class="menu">☰</span>
+    <span class="title">May</span>
+    <span class="icon">14</span>
+    <span class="more">⋮</span>
+  </div>
+  <div class="dow-row"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+
+  <div class="month">
+    <!-- Week 1 -->
+    <div class="cell out"><div class="n">27</div></div>
+    <div class="cell out"><div class="n">28</div></div>
+    <div class="cell out"><div class="n">29</div></div>
+    <div class="cell out"><div class="n">30</div></div>
+    <div class="cell"><div class="n">1</div><div class="chip t">Pay rent</div></div>
+    <div class="cell"><div class="n">2</div></div>
+    <div class="cell"><div class="n">3</div><div class="chip r">Mom call</div></div>
+    <!-- Week 2 -->
+    <div class="cell"><div class="n">4</div></div>
+    <div class="cell"><div class="n">5</div><div class="chip t">Gym</div><div class="chip r">Dentist</div></div>
+    <div class="cell"><div class="n">6</div></div>
+    <div class="cell"><div class="n">7</div><div class="chip t">Laundry</div></div>
+    <div class="cell"><div class="n">8</div></div>
+    <div class="cell"><div class="n">9</div><div class="chip r">Bday gift</div></div>
+    <div class="cell"><div class="n">10</div></div>
+    <!-- Week 3 -->
+    <div class="cell"><div class="n">11</div></div>
+    <div class="cell"><div class="n">12</div><div class="chip d">Plan trip</div></div>
+    <div class="cell"><div class="n">13</div></div>
+    <div class="cell today"><div class="n">14</div><div class="chip t">Send report</div><div class="chip t">Groceries</div><div class="chip r">Call dentist</div><div class="more-chip">+1 more</div></div>
+    <div class="cell"><div class="n">15</div><div class="chip t">Team sync</div></div>
+    <div class="cell"><div class="n">16</div></div>
+    <div class="cell"><div class="n">17</div><div class="chip r">Car service</div></div>
+    <!-- Week 4 -->
+    <div class="cell"><div class="n">18</div></div>
+    <div class="cell"><div class="n">19</div></div>
+    <div class="cell"><div class="n">20</div><div class="chip t">Study</div></div>
+    <div class="cell"><div class="n">21</div></div>
+    <div class="cell"><div class="n">22</div><div class="chip t">Haircut</div><div class="chip r">Pay bill</div></div>
+    <div class="cell"><div class="n">23</div></div>
+    <div class="cell"><div class="n">24</div></div>
+    <!-- Week 5 -->
+    <div class="cell"><div class="n">25</div></div>
+    <div class="cell"><div class="n">26</div></div>
+    <div class="cell"><div class="n">27</div><div class="chip r">Visa docs</div></div>
+    <div class="cell"><div class="n">28</div></div>
+    <div class="cell"><div class="n">29</div></div>
+    <div class="cell"><div class="n">30</div></div>
+    <div class="cell"><div class="n">31</div></div>
+  </div>
+
+  <button class="fab"><span>+</span>Add</button>
+  <div class="nav"><span class="active">Calendar</span><span>Tonight</span><span>Settings</span></div>
+</div>
+
+<!-- Screen 2: Compact month + agenda for selected day -->
+<div class="phone">
+  <div class="compact">
+    <div class="appbar" style="padding-bottom:4px">
+      <span class="menu">☰</span>
+      <span class="title">May <small>▲</small></span>
+      <span class="icon">14</span>
+      <span class="more">⋮</span>
+    </div>
+    <div class="dow-row"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+    <div class="cgrid">
+      <div class="cd out"><div class="num">27</div></div><div class="cd out"><div class="num">28</div></div><div class="cd out"><div class="num">29</div></div><div class="cd out"><div class="num">30</div></div>
+      <div class="cd"><div class="num">1</div><div class="dots"><i class="t"></i></div></div>
+      <div class="cd"><div class="num">2</div></div>
+      <div class="cd"><div class="num">3</div><div class="dots"><i class="r"></i></div></div>
+
+      <div class="cd"><div class="num">4</div></div>
+      <div class="cd"><div class="num">5</div><div class="dots"><i class="t"></i><i class="r"></i></div></div>
+      <div class="cd"><div class="num">6</div></div>
+      <div class="cd"><div class="num">7</div><div class="dots"><i class="t"></i></div></div>
+      <div class="cd"><div class="num">8</div></div>
+      <div class="cd"><div class="num">9</div><div class="dots"><i class="r"></i></div></div>
+      <div class="cd"><div class="num">10</div></div>
+
+      <div class="cd"><div class="num">11</div></div>
+      <div class="cd"><div class="num">12</div><div class="dots"><i class="d"></i></div></div>
+      <div class="cd"><div class="num">13</div></div>
+      <div class="cd today sel"><div class="num">14</div><div class="dots"><i class="t"></i><i class="r"></i></div></div>
+      <div class="cd"><div class="num">15</div><div class="dots"><i class="t"></i></div></div>
+      <div class="cd"><div class="num">16</div></div>
+      <div class="cd"><div class="num">17</div><div class="dots"><i class="r"></i></div></div>
+
+      <div class="cd"><div class="num">18</div></div>
+      <div class="cd"><div class="num">19</div></div>
+      <div class="cd"><div class="num">20</div><div class="dots"><i class="t"></i></div></div>
+      <div class="cd"><div class="num">21</div></div>
+      <div class="cd"><div class="num">22</div><div class="dots"><i class="t"></i><i class="r"></i></div></div>
+      <div class="cd"><div class="num">23</div></div>
+      <div class="cd"><div class="num">24</div></div>
+
+      <div class="cd"><div class="num">25</div></div>
+      <div class="cd"><div class="num">26</div></div>
+      <div class="cd"><div class="num">27</div><div class="dots"><i class="r"></i></div></div>
+      <div class="cd"><div class="num">28</div></div>
+      <div class="cd"><div class="num">29</div></div>
+      <div class="cd"><div class="num">30</div></div>
+      <div class="cd"><div class="num">31</div></div>
+    </div>
+  </div>
+
+  <div class="agenda">
+    <!-- Selected day -->
+    <div class="adate sel">
+      <div class="d"><b>14</b><span>Wed</span></div>
+      <div class="list">
+        <div class="item r">
+          <div class="info"><div class="ttl">Call the dentist</div><div class="meta">⏰ 10:30 AM</div></div>
+          <span class="check">✓</span>
+        </div>
+        <div class="item t">
+          <div class="info"><div class="ttl">Send project report</div><div class="meta">High priority</div></div>
+          <span class="check">✓</span>
+        </div>
+        <div class="item t">
+          <div class="info"><div class="ttl">Buy groceries</div><div class="meta">Anytime</div></div>
+          <span class="check">✓</span>
+        </div>
+        <div class="item done">
+          <div class="info"><div class="ttl">Morning workout</div><div class="meta">Done 7:40 AM</div></div>
+          <span class="check">✓</span>
+        </div>
+      </div>
+    </div>
+    <!-- Next day with items -->
+    <div class="adate">
+      <div class="d"><b>15</b><span>Thu</span></div>
+      <div class="list">
+        <div class="item t">
+          <div class="info"><div class="ttl">Team sync</div><div class="meta">11:00 AM</div></div>
+          <span class="check">✓</span>
+        </div>
+      </div>
+    </div>
+    <div class="adate">
+      <div class="d"><b>17</b><span>Sat</span></div>
+      <div class="list">
+        <div class="item r">
+          <div class="info"><div class="ttl">Car service</div><div class="meta">⏰ 9:00 AM</div></div>
+          <span class="check">✓</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="fab"><span>+</span>Add</button>
+  <div class="nav"><span class="active">Calendar</span><span>Tonight</span><span>Settings</span></div>
+</div>
+
+<!-- Screen 3: Quick add sheet -->
+<div class="phone">
+  <div class="appbar" style="opacity:.4">
+    <span class="menu">☰</span><span class="title">May</span><span class="icon">14</span><span class="more">⋮</span>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div style="font-size:20px;font-weight:700">Add</div>
+    <p class="sub">Wed, 14 May (selected day)</p>
+
+    <div class="seg"><div class="on">Task</div><div>Reminder</div></div>
+
+    <div class="field ph">What needs to be done?</div>
+    <div class="row">
+      <div class="field">14 May ▾</div>
+      <div class="field ph">Time (optional)</div>
+    </div>
+    <div class="chips">
+      <span class="pill on">Normal</span><span class="pill">High</span><span class="pill">Low</span>
+    </div>
+    <button class="save">Save</button>
+  </div>
+</div>
+
+</body>
+</html>
