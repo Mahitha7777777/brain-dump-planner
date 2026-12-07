@@ -36,7 +36,7 @@ During the day it works as a normal planner, so everything lives in one place.
 
 ## Install
 
-1. Open the [Releases](../../releases) page and download `app-debug.apk` from the latest release.
+1. Open the [Releases](../../releases) page and download `brain-dump-planner-v0.1.0.apk` (or the newest version) from the latest release.
 2. Open the file on your phone. Android will ask you to allow installing apps from that source. Allow it for the app you opened the file from.
 3. On first launch, allow notifications. Without that permission reminders and the nightly prompt cannot appear.
 
